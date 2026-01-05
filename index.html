@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>128x128 Pixel RPG</title>
+    <style>
+        :root { --pink: #ff0077; --gold: #ffcc00; --blue: #00d4ff; --bg: #050510; }
+        body { background: var(--bg); color: #fff; font-family: 'Courier New', Courier, monospace; text-align: center; margin: 0; padding: 10px; }
+        .area { background: #1a1a2e; padding: 15px; border-radius: 4px; border: 4px double var(--pink); margin-bottom: 15px; }
+        .money-box { background: #000; padding: 5px 20px; border: 2px solid var(--blue); display: inline-block; color: var(--blue); font-weight: bold; margin-bottom: 10px; }
+        
+        /* ドット感を出すためのSVG設定（アンチエイリアス無効化） */
+        .pixel-canvas { shape-rendering: crispEdges; width: 128px; height: 128px; display: block; margin: 0 auto; image-rendering: pixelated; }
+
+        #partyList { 
+            display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; 
+            max-height: 350px; overflow-y: scroll; padding: 10px; 
+            background: #000; border: 2px solid #444; 
+        }
+        
+        .char-card { width: 100px; padding: 8px; background: #222; border: 2px solid #555; cursor: pointer; position: relative; }
+        .char-card.selected { border-color: #00ff88; box-shadow: 0 0 15px #00ff88; background: #2a3a2a; }
+        .char-card.r { border-color: var(--blue); }
+        .char-card.ssr { border-color: var(--gold); }
+
+        .btn { background: #444; border: 2px solid #fff; color: white; padding: 10px 20px; font-weight: bold; cursor: pointer; text-transform: uppercase; }
+        .btn:active { background: #888; }
+        .btn:disabled { color: #666; border-color: #444; }
+        
+        #party-slots { display: flex; justify-content: center; gap: 5px; min-height: 150px; background: #111; border: 1px solid #333; margin: 10px 0; }
+        .slot-unit { width: 90px; font-size: 10px; }
+    </style>
+</head>
+<body>
+
+    <div class="area" style="border-color:var(--blue)">
+        <div class="money-box">GOLD: <span id="money">5000</span></div><br>
+        <button class="btn" style="color:var(--blue); border-color:var(--blue);" onclick="earnMoney()">[ 修行する ]</button>
+    </div>
+    
+    <div class="area">
+        <div id="bossName" style="color:#ff4444; font-size:18px; font-weight:bold;">BOSS: 風の魔人</div>
+        <div id="bossVisual" style="margin:10px auto;"></div>
+        <div style="font-size:16px;">POWER: <span id="bossAtk">800</span></div>
+        <div style="margin:10px 0 5px; color:#00ff88;">PARTY (TOTAL ATK: <span id="totalAtk">0</span>)</div>
+        <div id="party-slots"></div>
+        <button class="btn" id="battleBtn" onclick="startBattle()" style="width:100%;" disabled>BATTLE START</button>
+    </div>
+
+    <div class="area" style="border-color:var(--gold)">
+        <button class="btn" onclick="gacha(1)">GACHA x1</button>
+        <button class="btn" onclick="gacha(10)" style="color:var(--gold); border-color:var(--gold);">GACHA x10</button>
+    </div>
+
+    <h3>GIRLS LIST (SCROLL)</h3>
+    <div id="partyList"></div>
+
+<script>
+    let money = 5000, bossStep = 0, myGirls = [], selectedIds = [];
+    const bosses = [
+        { name: "風の魔人", atk: 800, color: "#44ff88" },
+        { name: "火の竜帝", atk: 2000, color: "#ff4444" },
+        { name: "氷の魔導姫", atk: 4500, color: "#4444ff" },
+        { name: "究極魔王", atk: 12000, color: "#ff00ff" }
+    ];
+
+    const lNames = ["星野", "如月", "白銀", "不知火", "鳳凰", "九条", "天草", "御剣", "月詠", "神楽"];
+    const fNames = ["ルナ", "ヒカリ", "ミウ", "シア", "カレン", "レイ", "アリス", "ノア", "エマ", "リン"];
+
+    // 128x128相当の「真・ドット絵」を描く関数
+    function drawPixelGirl(hair, eye, rarity) {
+        return `
+            <svg viewBox="0 0 128 128" class="pixel-canvas">
+                <rect x="24" y="24" width="80" height="80" fill="${hair}" />
+                <rect x="20" y="40" width="88" height="60" fill="${hair}" />
+                
+                <rect x="40" y="100" width="48" height="28" fill="#fff" />
+                <rect x="36" y="112" width="56" height="16" fill="#fff" />
+                <rect x="40" y="104" width="48" height="4" fill="${rarity==='N'?'#ff0077':(rarity==='R'?'#00d4ff':'#ffcc00')}" />
+
+                <rect x="32" y="16" width="64" height="84" fill="#ffe0bd" />
+                
+                <rect x="40" y="48" width="16" height="24" fill="#fff" /> <rect x="72" y="48" width="16" height="24" fill="#fff" /> <rect x="44" y="52" width="12" height="20" fill="${eye}" /> <rect x="76" y="52" width="12" height="20" fill="${eye}" /> <rect x="44" y="52" width="4" height="4" fill="#fff" /> <rect x="76" y="52" width="4" height="4" fill="#fff" />
+                
+                <rect x="36" y="80" width="8" height="4" fill="#ffb2b2" opacity="0.8" />
+                <rect x="84" y="80" width="8" height="4" fill="#ffb2b2" opacity="0.8" />
+
+                <rect x="28" y="12" width="72" height="24" fill="${hair}" />
+                <rect x="28" y="36" width="8" height="24" fill="${hair}" /> <rect x="92" y="36" width="8" height="24" fill="${hair}" />
+                <rect x="44" y="24" width="40" height="4" fill="#fff" opacity="0.3" /> ${rarity === 'R' ? '<rect x="96" y="12" width="16" height="16" fill="#00d4ff" />' : ''}
+                ${rarity === 'SSR' ? '<rect x="0" y="0" width="128" height="128" fill="none" stroke="#ffcc00" stroke-width="4" stroke-dasharray="8"/>' : ''}
+            </svg>
+        `;
+    }
+
+    function generateChar() {
+        const rand = Math.random();
+        let rarity = "N", bonus = 0;
+        if(rand < 0.1) { rarity = "SSR"; bonus = 3000; }
+        else if(rand < 0.4) { rarity = "R"; bonus = 1200; }
+        const name = lNames[Math.floor(Math.random()*10)] + " " + fNames[Math.floor(Math.random()*10)];
+        const hair = `hsl(${Math.random()*360}, 60%, 50%)`;
+        const eye = `hsl(${Math.random()*360}, 80%, 20%)`;
+        return { name, rarity, atk: 300 + bonus + Math.floor(Math.random()*1000), hair, eye, id: Date.now() + Math.random() };
+    }
+
+    function gacha(count) {
+        if(money < count * 100) return alert("GOLD不足！");
+        money -= count * 100;
+        for(let i=0; i<count; i++) myGirls.push(generateChar());
+        updateAll();
+    }
+
+    function updateAll() {
+        document.getElementById("money").innerText = money;
+        const b = bosses[Math.min(bossStep, 3)];
+        document.getElementById("bossName").innerText = "BOSS: " + b.name;
+        document.getElementById("bossAtk").innerText = b.atk;
+        document.getElementById("bossVisual").innerHTML = `<svg viewBox="0 0 128 128" width="64" height="64"><rect x="32" y="32" width="64" height="64" fill="${b.color}" /></svg>`;
+
+        const list = document.getElementById("partyList");
+        list.innerHTML = "";
+        myGirls.sort((a,b) => b.atk - a.atk).forEach(char => {
+            const card = document.createElement("div");
+            card.className = `char-card ${char.rarity.toLowerCase()} ${selectedIds.includes(char.id) ? 'selected' : ''}`;
+            card.innerHTML = `
+                <div style="font-size:10px; color:var(--gold)">${char.rarity}</div>
+                ${drawPixelGirl(char.hair, char.eye, char.rarity)}
+                <div style="font-size:10px; font-weight:bold; height:2.4em; overflow:hidden;">${char.name}</div>
+                <div style="color:var(--gold); font-size:12px;">ATK:${char.atk}</div>
+            `;
+            card.onclick = () => {
+                const idx = selectedIds.indexOf(char.id);
+                if(idx > -1) selectedIds.splice(idx, 1);
+                else if(selectedIds.length < 3) selectedIds.push(char.id);
+                updateAll();
+            };
+            list.appendChild(card);
+        });
+
+        const slots = document.getElementById("party-slots");
+        slots.innerHTML = "";
+        let total = 0;
+        selectedIds.forEach(id => {
+            const c = myGirls.find(g => g.id === id);
+            if(c) {
+                total += c.atk;
+                slots.innerHTML += `<div class="slot-unit">${drawPixelGirl(c.hair, c.eye, c.rarity)}<div>${c.name}</div></div>`;
+            }
+        });
+        document.getElementById("totalAtk").innerText = total;
+        document.getElementById("battleBtn").disabled = selectedIds.length !== 3;
+    }
+
+    function earnMoney() { money += 500; updateAll(); }
+
+    function startBattle() {
+        const b = bosses[Math.min(bossStep, 3)];
+        const pAtk = parseInt(document.getElementById("totalAtk").innerText);
+        if(pAtk >= b.atk) {
+            alert("VICTORY!! ボスを倒した！"); bossStep++; money += 5000;
+        } else {
+            alert("DEFEAT... もっと強い仲間を連れてきて！");
+        }
+        updateAll();
+    }
+
+    updateAll();
+</script>
+</body>
+</html>
